@@ -8,3 +8,10 @@ out
 node_modules
 npm-debug.log*
 .DS_Store
+infra
+.env
+.env.*
+.aws
+**/*.pem
+**/*.key
+**/*.tfstate*
