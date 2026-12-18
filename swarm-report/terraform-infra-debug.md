@@ -1,0 +1,22 @@
+# $debug terraform-infra — 2026-12-17
+## Загрузка зависимостей — root_cause_found
+Корень DevOps-7term, macOS arm64, Docker Desktop. make init, make cloud и make ci вернули 2, net/http: TLS handshake timeout на Docker Hub и registry.terraform.io. Повтор падал также при получении анонимного токена. До обработки HCL дело не доходило. Сетевой сбой периодический, причина на уровне сети не установлена.
+Debugger подготовил временную загрузку через HTTPS. make -j2 -f work/pull.mk pull-lab из папки чата, exit 0, Loaded image для floci/floci:2.2.0 и hashicorp/terraform:1.12.2. Проверены digest манифеста arm64, конфигурация и слои. AWS provider через локальное зеркало с проверкой контрольных сумм. Повтор в проекте с дополнительным recovery.mk дал успешный план и два apply. Системные настройки не меняли.
+make build вернул 2 при записи .docker/buildx/activity. Повтор с BUILDX_CONFIG во временной папке дошёл до установки Chromium. Для первой диагностики использован отдельный образ lab2-check с кешированным Chromium Л1 и npm ci --offline.
+## Тайм-аут сайта — root_cause_found
+В корне make run IMAGE=quotes-scraper:lab2-check. После Sent job в журнале worker page.waitForResponse: Timeout 15000ms exceeded, visible=0, invisible=1. Клиент остановлен досрочно для пересоздания окружения. curl с хоста также получил timeout (28). Диагностическая цель site с Chromium — 0, /scroll и /api/quotes?page=1 вернули 200. Постоянная недоступность сайта не подтверждена.
+В src/quotes.js единственный тайм-аут завершал обработку. Debugger воспроизвёл в work/backend через node probe.mjs с имитацией первого TimeoutError (1, attempts 1). После исправления 0, attempts 2. В worker до трёх попыток с новой страницей при сетевой ошибке, единый AbortSignal на 240 секунд. CLI Л1 без повторов. Временная имитация не включена в проект, требует подмены Playwright. Регрессия на сохранение сообщения при отказе S3 покрыта test/jobs.test.js.
+
+## Повторная проверка
+Диагностическая сборка с повторами обработала два задания, первое после двух тайм-аутов. Дополнительная проверка make -f Makefile -f $W/check.mk site IMAGE=quotes-scraper:lab2-check из корня (0) показала net::ERR_TIMED_OUT для fonts.googleapis.com после получения jQuery и до HTTP 200 для /api/quotes?page=1. Скрапер теперь блокирует только запросы Google Fonts.
+После замены запущенного диагностического worker очередное задание осталось in flight=1, новый процесс показал только Waiting for jobs. Причина не подтверждена, проверку прервали и пересоздали тестовые ресурсы.
+Повторный make provision падал с кодом 2 при недоступности реестра даже с установленным провайдером. Devops добавил prepare в Makefile и описание в README. make provision дважды прошёл (0, Using installed Terraform providers, 0 added, 0 changed, 0 destroyed). Для чистой установки по-прежнему требуется сеть. CI сохраняет init readonly.
+
+## Проверка штатного образа
+В корне make deploy, make test (3/3) и первое make run прошли с обычным Dockerfile. Для a59297ee… получены 100 цитат и оба счётчика 0. Для 7e87284c… три последовательных тайм-аута 15 с, сообщение не удалено, клиент остановлен (143). Debugger увеличил ожидание первой загрузки worker до 30 с и число попыток до шести в пределах 240 с. Остальные страницы и CLI сохранили тайм-аут 15 с. node --check и имитация сетевых тайм-аутов прошли.
+
+Статус обработки тайм-аутов fixed. В двух итоговых make run после двух тайм-аутов на каждое задание третий заход завершил сбор 100 цитат. Внешняя сеть остаётся нестабильной, параллельная проверка site вернула net::ERR_TIMED_OUT уже для /scroll. Успех при длительной недоступности сайта не гарантирован.
+
+## 2026-12-18 — повторный make ci, fixed
+В корне DevOps-7term make ci вернул 2, Failed to query available provider packages, registry.terraform.io TLS handshake timeout. AWS 5.100.0 linux_arm64 уже установлен. Причина зависимости от сети — безусловный init даже с lock. Причина тайм-аута сети не установлена.
+Debugger выделил общую цель providers в Makefile, обновил README. Семь сценариев с имитацией Terraform прошли в work/ci-probe (python3 probe.py, 0), включая чистую установку и ошибки. Реальный make ci и make -j4 ci с недоступным HTTPS-прокси только для контейнера Terraform (Floci локально) — оба 0, Using installed Terraform providers, No changes. shasum -c для state и lock — 0, оба OK. git diff --check — 0. Чистая установка требует сети, повторно на пустом runner не проверялась.

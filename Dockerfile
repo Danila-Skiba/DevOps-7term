@@ -12,4 +12,4 @@ FROM browser-base AS runtime
 
 ENV NODE_ENV=production
 COPY src/ ./src/
-CMD ["node", "src/scraper.js"]
+CMD ["node", "src/worker.js"]

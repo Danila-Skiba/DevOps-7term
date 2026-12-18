@@ -16,5 +16,5 @@ jobs:
         uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - name: Build, test, scrape and verify
+      - name: Terraform format, validation and plan
         run: make ci
